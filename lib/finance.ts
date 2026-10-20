@@ -1,0 +1,33 @@
+import type {CashPlan} from './cashflow';
+export const categories=['Alimentación','Transporte','Salud','Deporte','Vivienda','Educación','Entretenimiento','Suscripciones','Otros'];
+export type Movement={id:string;name:string;amount:number;date:string;category:string;kind:'expense'|'income';recurring?:boolean;recurrenceDay?:number|null;recurrencePaused?:boolean;recurrenceResumeDate?:string|null;schedule?:'payday';origin?:string;reconciliationStatus?:string;purchaseGroupId?:string|null;installmentNumber?:number|null;installmentCount?:number|null;cardRef?:string|null;importKeys?:string[];fingerprint?:string;cardId?:string;paymentMethod?:'cash'|'credit';paymentDueDate?:string;statementDate?:string;purchaseDate?:string};
+export type Goal={id:string;name:string;target:number;saved:number;date:string;photo?:string;main?:boolean};
+export type CardPurchase={id:string;cardId:string;name:string;amount:number;date:string;installments:number;paidInstallments:number};
+export type Card={id:string;name:string;last4:string;limit:number;used:number;closing:number;due:number;transactions?:CardPurchase[]};
+export type SavingsEvent={id:string;goalId:string;amount:number;date:string};
+export type State={cashPlan?:CashPlan;movements:Movement[];goals:Goal[];cards:Card[];budgets:Record<string,number>;rule:number[];auto:number;salary:number;notifications:boolean;savingsEvents?:SavingsEvent[];debtSnapshots?:{month:string;amount:number}[]};
+export const money=(n:number)=>new Intl.NumberFormat('es-CL',{style:'currency',currency:'CLP',maximumFractionDigits:0}).format(n);
+export const monthKey=(d:string)=>d.slice(0,7);
+export function allocation(salary:number,rule:number[],auto:number){if(rule.length!==3||rule.some(x=>x<0)||rule.reduce((a,b)=>a+b,0)!==100)throw Error('Los porcentajes deben sumar 100%');const saving=Math.round(salary*rule[2]/100);const bike=Math.round(salary*auto/100);if(bike>saving)throw Error('El aporte a la bicicleta supera tu ahorro mensual');return {needs:Math.round(salary*rule[0]/100),personal:Math.round(salary*rule[1]/100),saving,bike,other:saving-bike};}
+export function projection(target:number,saved:number,monthly:number,date:string,now=new Date()){const remaining=Math.max(0,target-saved);const days=Math.max(0,Math.ceil((new Date(date+'T12:00:00').getTime()-now.getTime())/86400000));const months=monthly>0?Math.ceil(remaining/monthly):null;const estimated=months===null?null:new Date(now.getFullYear(),now.getMonth()+months,now.getDate()).toISOString().slice(0,10);return {remaining,days,progress:Math.min(100,Math.round(saved/target*100)),monthly:remaining===0?0:Math.ceil(remaining/Math.max(1,days/30.4375)),weekly:remaining===0?0:Math.ceil(remaining/Math.max(1,days/7)),months,estimated};}
+export const seed:State={salary:1800000,auto:10,rule:[50,30,20],notifications:false,budgets:{Alimentación:300000,Transporte:120000,Salud:80000,Deporte:60000,Vivienda:500000,Educación:70000,Entretenimiento:100000,Suscripciones:45000,Otros:60000},cards:[{id:'c1',name:'Banco de Chile',last4:'4582',limit:2000000,used:645990,closing:25,due:5},{id:'c2',name:'Santander',last4:'9016',limit:1500000,used:320000,closing:20,due:10}],goals:[{id:'bike',name:'Trek Marlin 7',target:1200000,saved:350000,date:'2027-03-31',main:true},{id:'emergency',name:'Fondo de emergencia',target:2000000,saved:740000,date:'2027-12-31'},{id:'vacations',name:'Vacaciones al sur',target:1000000,saved:220000,date:'2027-02-28'}],movements:[
+{id:'i1',name:'Sueldo de octubre',amount:1800000,date:'2026-10-01',kind:'income',category:'Sueldo'},
+{id:'i2',name:'Proyecto freelance',amount:150000,date:'2026-10-12',kind:'income',category:'Ingreso extra'},
+...Array.from({length:5},(_,i)=>[{id:'oldi'+i,name:'Sueldo mensual',amount:1700000+i*25000,date:`2026-0${5+i}-01`,kind:'income' as const,category:'Sueldo'},{id:'olde'+i,name:'Gastos del mes',amount:1100000+i*55000,date:`2026-0${5+i}-15`,kind:'expense' as const,category:'Otros'}]).flat(),
+{id:'e1',name:'Supermercado Líder',amount:45890,date:'2026-10-19',kind:'expense',category:'Alimentación',cardId:'c1'},
+{id:'e2',name:'Spotify Premium',amount:6990,date:'2026-10-18',kind:'expense',category:'Suscripciones',recurring:true,cardId:'c1'},
+{id:'e3',name:'Copec · Combustible',amount:35000,date:'2026-10-18',kind:'expense',category:'Transporte'},
+{id:'e4',name:'Arriendo departamento',amount:480000,date:'2026-10-05',kind:'expense',category:'Vivienda',recurring:true},
+{id:'e5',name:'Restaurantes y delivery',amount:168000,date:'2026-10-16',kind:'expense',category:'Alimentación'},
+{id:'e6',name:'Cine y salidas',amount:112000,date:'2026-10-15',kind:'expense',category:'Entretenimiento'},
+{id:'e7',name:'Gimnasio',amount:32000,date:'2026-10-03',kind:'expense',category:'Deporte',recurring:true},
+{id:'e8',name:'Consulta médica',amount:45000,date:'2026-10-08',kind:'expense',category:'Salud'},
+{id:'e9',name:'Curso de inglés',amount:60000,date:'2026-10-07',kind:'expense',category:'Educación'},
+{id:'e10',name:'Metro y transporte',amount:42500,date:'2026-10-13',kind:'expense',category:'Transporte'}]};
+export function totals(state:State,month:string){const m=state.movements.filter(x=>monthKey(x.date)===month);const income=m.filter(x=>x.kind==='income').reduce((a,b)=>a+b.amount,0);const expense=m.filter(x=>x.kind==='expense').reduce((a,b)=>a+b.amount,0);const saved=state.goals.reduce((a,b)=>a+b.saved,0);const alloc=allocation(state.salary,state.rule,state.auto);return {income,expense,saved,available:income-expense-alloc.saving,allocation:alloc,spent:income?expense/income*100:0,health:Math.max(0,Math.min(100,Math.round(100-(income?expense/income*60:60)-(state.cards.reduce((a,b)=>a+b.used,0)/Math.max(1,state.cards.reduce((a,b)=>a+b.limit,0))*30))))};}
+export function classify(name:string){const n=name.toLowerCase();if(/lider|líder|jumbo|restaurant|delivery|comida|uber eats/.test(n))return 'Alimentación';if(/metro|copec|uber|bus/.test(n))return 'Transporte';if(/gym|gimnasio|contender|sport/.test(n))return 'Deporte';if(/universidad|instituto|colegio|curso|matrícula|matricula/.test(n))return 'Educación';if(/netflix|spotify|disney/.test(n))return 'Suscripciones';if(/arriendo|luz|agua|gas/.test(n))return 'Vivienda';if(/farmacia|médic|salud/.test(n))return 'Salud';return 'Otros';}
+seed.savingsEvents=Array.from({length:6},(_,i)=>[{id:'bike-history-'+i,goalId:'bike',amount:[50000,50000,50000,50000,100000,50000][i],date:`2026-${String(5+i).padStart(2,'0')}-01`},{id:'emergency-history-'+i,goalId:'emergency',amount:[100000,100000,100000,100000,140000,200000][i],date:`2026-${String(5+i).padStart(2,'0')}-01`},{id:'vacations-history-'+i,goalId:'vacations',amount:[20000,20000,30000,30000,50000,70000][i],date:`2026-${String(5+i).padStart(2,'0')}-01`}]).flat();
+
+
+
+

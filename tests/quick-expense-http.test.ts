@@ -1,0 +1,21 @@
+import test from 'node:test';import assert from 'node:assert/strict';import express from 'express';import {quickExpenseRouter} from '../server/quick-expense';import type {PrismaClient} from '@prisma/client';
+test('quick expense route validates, scopes ownership, detects duplicates and creates the full schedule atomically',async t=>{
+ let existing:any[]=[],writes:any[]=[],transactionCount=0,plan:any=null;
+ const tx={user:{findUniqueOrThrow:async(args:any)=>{assert.equal(args.where.id,'owner');return {cashPlan:plan,cards:[{id:'own-card',name:'Tarjeta',closing:19,due:5}]}}},expense:{findMany:async(args:any)=>{assert.equal(args.where.userId,'owner');return existing},create:async(args:any)=>{assert.equal(args.data.userId,'owner');writes.push(args.data);return args.data}}};
+ const db={$transaction:async(fn:any)=>{transactionCount++;return fn(tx)}} as unknown as PrismaClient;
+ const app=express();app.use(express.json());app.use((_req,res,next)=>{res.locals.userId='owner';next()});app.use('/quick',quickExpenseRouter(db));app.use((err:any,_req:any,res:any,_next:any)=>res.status(400).json({error:err.message}));
+ const server=app.listen(0,'127.0.0.1');await new Promise<void>(r=>server.once('listening',r));t.after(()=>new Promise<void>((r,j)=>server.close(e=>e?j(e):r())));const address=server.address() as {port:number};
+ const body={name:'Gimnasio',amount:90000,date:'2026-10-20',category:'Deporte',paymentMethod:'credit',cardId:'own-card',installments:3};
+ const post=(value:any)=>fetch(`http://127.0.0.1:${address.port}/quick`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)});
+ assert.equal((await post({...body,amount:-1})).status,400);assert.equal(transactionCount,0);
+ assert.equal((await post({...body,recurring:true})).status,400);assert.equal(writes.length,0);
+ assert.equal((await post({...body,cardId:'someone-elses-card'})).status,400);assert.equal(writes.length,0);
+ existing=[{name:'Gimnasio',amount:30000,date:new Date('2026-10-20'),purchaseDate:null}];const duplicate=await post(body);assert.equal(duplicate.status,409);assert.equal((await duplicate.json()).possibleDuplicate,true);assert.equal(writes.length,0);
+ existing=[];const result=await post(body);assert.equal(result.status,201);const value=await result.json();assert.equal(value.movements.length,3);assert.equal(writes.length,3);assert.equal(writes.reduce((s,r)=>s+r.amount,0),90000);assert.equal(writes[0].paymentDueDate.toISOString().slice(0,10),'2026-12-05');
+ writes=[];const fixed=await post({...body,date:'2026-10-25',paymentMethod:'cash',installments:1,recurring:true});assert.equal(fixed.status,201);assert.equal(writes.length,1);assert.equal(writes[0].recurring,true);assert.equal((await fixed.json()).movements[0].recurring,true);
+ writes=[];plan={bank:{asOf:'2026-10-19'},cycle:{closingDate:'2026-10-19',dueDate:'2026-11-05'}};
+ const past={...body,date:'2026-10-05',paymentMethod:'cash',installments:1,recurring:true};
+ assert.equal((await post(past)).status,409);assert.equal(writes.length,0);
+ assert.equal((await post({...past,scheduledDate:'2026-11-05'})).status,201);assert.equal(writes[0].date.toISOString().slice(0,10),'2026-11-05');assert.equal(writes[0].recurrenceDay,5);
+ assert.equal((await post({...past,recurring:false})).status,400);
+});

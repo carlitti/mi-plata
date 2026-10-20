@@ -1,0 +1,4 @@
+import {categories,State} from './finance';
+export function emptyAccountState():State {const today=new Date();return {salary:0,auto:0,rule:[50,30,20],notifications:false,cards:[],movements:[],budgets:Object.fromEntries(categories.map(c=>[c,0])),savingsEvents:[],debtSnapshots:[],goals:[{id:crypto.randomUUID(),name:'Mi próxima bicicleta',main:true,target:1200000,saved:0,date:new Date(today.getFullYear()+1,today.getMonth(),today.getDate()).toISOString().slice(0,10)}]};}
+export function accountState(value:State):State{return {...value,goals:value.goals.length?value.goals:emptyAccountState().goals,savingsEvents:value.savingsEvents||[],debtSnapshots:value.debtSnapshots||[]};}
+export function initials(name:string){return name.trim().split(/\s+/).slice(0,2).map(part=>part[0]||'').join('').toUpperCase()||'MP';}

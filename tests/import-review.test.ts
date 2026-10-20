@@ -1,0 +1,17 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {readReview} from '../lib/import-review';import {importSchema} from '../server/imports';
+const key='a'.repeat(64),paykey='b'.repeat(64);
+const sample=()=>({format:'miplata-falabella-v1',duplicateFiles:1,statements:[{periodEnd:'2026-09-30',difference:0,reportedTotal:20000,parsedCharges:20000,parsedRefunds:0,unparsed:0,rows:[{importKey:key,name:'Comercio de prueba',originalDate:'2026-08-10',date:'2026-09-30',amount:20000,type:'charge',installment:2,installments:3},{type:'payment',amount:50000},{type:'refund',amount:1000}]}],payroll:[{importKey:paykey,name:'Sueldo líquido de prueba',date:'2026-09-30',amount:700000,reconciled:true}]});
+test('unbilled purchases exclude payments and known statement aliases, and hold possible duplicates',()=>{
+const source={...sample(),unbilled:[{unparsed:0,rows:[
+{importKey:'c'.repeat(64),name:'Compra prueba',date:'2026-10-01',amount:12000,type:'charge',pendingInstallments:0,installmentAmount:12000},
+{importKey:'d'.repeat(64),name:'Pago tarjeta',date:'2026-10-01',amount:12000,type:'payment'},
+{importKey:'e'.repeat(64),name:'Compra previa',date:'2026-08-10',amount:20000,type:'charge',statementImportKey:key},
+{importKey:'f'.repeat(64),name:'Compra por revisar',date:'2026-08-10',amount:15000,type:'charge',possibleStatementMatch:true,pendingInstallments:0,installmentAmount:15000}]}]};
+const review=readReview(source,[]);assert.equal(review.rows.filter(r=>r.source==='unbilled').length,2);assert.equal(review.excludedPayments,2);assert.equal(review.rows.find(r=>r.importKey==='c'.repeat(64))?.selected,true);assert.equal(review.rows.find(r=>r.importKey==='f'.repeat(64))?.selected,false);
+const existing:any={id:'saved',name:'Compra previa',date:'2026-08-10',amount:20000,kind:'expense',category:'Otros',fingerprint:'import:'+'e'.repeat(64)};
+assert.equal(readReview(source,[existing]).rows.find(r=>r.importKey===key)?.duplicate,true);
+});
+test('CMR payments and refunds are not reclassified as income; only monthly installment is proposed',()=>{const review=readReview(sample(),[]);assert.equal(review.rows.length,2);assert.equal(review.excludedPayments,1);assert.equal(review.excludedRefunds,1);assert.equal(review.rows[0].amount,20000);assert.equal(review.rows[0].date,'2026-09-30');assert.equal(review.rows[0].kind,'expense');assert.equal(review.rows[0].installment,2);assert.equal(review.rows[1].kind,'income');assert.equal(review.duplicateFiles,1)});
+test('unreconciled CMR charges are not selected automatically',()=>{const source=sample();source.statements[0].difference=10;const review=readReview(source,[]);assert.equal(review.rows[0].selected,false);assert.equal(review.rows[1].selected,true);assert.ok(review.warnings.length>0)});
+test('existing salary for same month and amount is excluded from selection',()=>{const review=readReview(sample(),[{id:'existing',name:'Sueldo anterior',amount:700000,date:'2026-09-28',kind:'income',category:'Sueldo'}]);assert.equal(review.rows[1].duplicate,true);assert.equal(review.rows[1].selected,false)});
+test('malformed normalized data is rejected',()=>{assert.throws(()=>readReview({format:'bad'},[]));const source=sample();source.payroll[0].amount=-1;assert.throws(()=>readReview(source,[]));assert.equal(importSchema.safeParse({rows:[{importKey:key,name:'Prueba',date:'2026-02-31',amount:12,kind:'expense',category:'Otros'}]}).success,false)});

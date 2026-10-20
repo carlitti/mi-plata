@@ -1,0 +1,179 @@
+generator client {
+  provider = "prisma-client-js"
+}
+datasource db {
+  provider = "postgresql"
+  url = env("DATABASE_URL")
+}
+model User {
+  id String @id @default(uuid()) @db.Uuid
+  email String @unique
+  name String
+  passwordHash String
+  salary Int @default(0)
+  cashPlan Json?
+  rule Json @default("[50,30,20]")
+  auto Int @default(0)
+  createdAt DateTime @default(now())
+  incomes Income[]
+  expenses Expense[]
+  cards CreditCard[]
+  goals SavingsGoal[]
+  budgets Budget[]
+  notifications Notification[]
+  subscriptions PushSubscription[]
+  contributions Contribution[]
+  debtSnapshots DebtSnapshot[]
+  expenseChanges ExpenseChange[]
+  @@map("users")
+}
+model Category {
+  id String @id
+  name String @unique
+  expenses Expense[]
+  budgets Budget[]
+  @@map("categories")
+}
+model Income {
+  id String @id @default(uuid())
+  userId String @db.Uuid
+  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  name String
+  amount Int
+  date DateTime @db.Date
+  category String
+  fingerprint String
+  contributions Contribution[]
+  @@unique([userId,fingerprint])
+  @@index([userId,date])
+  @@map("incomes")
+}
+model Expense {
+  id String @id @default(uuid())
+  userId String @db.Uuid
+  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  name String
+  amount Int
+  date DateTime @db.Date
+  categoryId String
+  category Category @relation(fields:[categoryId],references:[id])
+  recurring Boolean @default(false)
+  recurrencePaused Boolean @default(false)
+  recurrenceResumeDate DateTime? @db.Date
+  recurrenceDay Int?
+  paymentMethod String @default("cash")
+  paymentDueDate DateTime? @db.Date
+  statementDate DateTime? @db.Date
+  purchaseDate DateTime? @db.Date
+  origin String @default("legacy")
+  reconciliationStatus String @default("confirmed")
+  purchaseGroupId String?
+  installmentNumber Int?
+  installmentCount Int?
+  cardRef String?
+  importKeys String[] @default([])
+  fingerprint String
+  @@unique([userId,fingerprint])
+  @@index([userId,date])
+  @@map("expenses")
+}
+model ExpenseChange {
+  id String @id @default(uuid())
+  userId String @db.Uuid
+  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  expenseId String
+  action String
+  before Json
+  after Json?
+  createdAt DateTime @default(now())
+  undoneAt DateTime?
+  @@index([userId,createdAt])
+  @@map("expense_changes")
+}
+model CreditCard {
+  id String @id @default(uuid())
+  userId String @db.Uuid
+  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  name String
+  last4 String @db.VarChar(4)
+  limit Int
+  used Int @default(0)
+  closing Int
+  due Int
+  transactions CardTransaction[]
+  @@map("credit_cards")
+}
+model CardTransaction {
+  id String @id @default(uuid())
+  cardId String
+  card CreditCard @relation(fields:[cardId],references:[id],onDelete:Cascade)
+  name String
+  amount Int
+  date DateTime @db.Date
+  installments Int @default(1)
+  paidInstallments Int @default(0)
+  @@index([cardId,date])
+  @@map("card_transactions")
+}
+model SavingsGoal {
+  id String @id @default(uuid())
+  userId String @db.Uuid
+  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  name String
+  target Int
+  saved Int @default(0)
+  date DateTime @db.Date
+  photo String?
+  main Boolean @default(false)
+  contributions Contribution[]
+  @@map("savings_goals")
+}
+model Contribution {
+  id String @id @default(uuid())
+  userId String @db.Uuid
+  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  goalId String
+  goal SavingsGoal @relation(fields:[goalId],references:[id],onDelete:Cascade)
+  incomeId String?
+  income Income? @relation(fields:[incomeId],references:[id],onDelete:SetNull)
+  amount Int
+  date DateTime @default(now())
+  @@unique([incomeId,goalId])
+  @@map("savings_contributions")
+}
+model Budget {
+  id String @id @default(uuid())
+  userId String @db.Uuid
+  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  categoryId String
+  category Category @relation(fields:[categoryId],references:[id])
+  amount Int
+  @@unique([userId,categoryId])
+  @@map("budgets")
+}
+model Notification {
+  id String @id @default(uuid())
+  userId String @db.Uuid
+  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  message String
+  read Boolean @default(false)
+  createdAt DateTime @default(now())
+  @@map("notifications")
+}
+model PushSubscription {
+  id String @id @default(uuid())
+  userId String @db.Uuid
+  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  endpoint String @unique
+  keys Json
+  @@map("push_subscriptions")
+}
+model DebtSnapshot {
+  id String @id @default(uuid())
+  userId String @db.Uuid
+  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  month String @db.VarChar(7)
+  amount Int
+  @@unique([userId,month])
+  @@map("debt_snapshots")
+}

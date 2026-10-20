@@ -1,0 +1,4 @@
+fecha,descripcion,monto,categoria,tipo
+2026-10-19,Supermercado Jumbo,45000,Alimentación,expense
+2026-10-18,Copec,30000,Transporte,expense
+2026-10-01,Sueldo mensual,1800000,Sueldo,income

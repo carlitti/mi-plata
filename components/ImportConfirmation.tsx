@@ -1,0 +1,29 @@
+'use client';
+import {useEffect,useState} from 'react';
+import {money,Movement,State} from '../lib/finance';
+import {BankRow,Proposal,reconciliationPreview,SavedExpense} from '../lib/reconciliation';
+export default function ImportConfirmation({rows,data,api,onApplied,onCancel,useLatestSalary=false}:{rows:BankRow[];data:State;api?:string;onApplied:(data:State,message:string)=>void;onCancel:()=>void;useLatestSalary?:boolean}){
+ const [proposals,setProposals]=useState<Proposal[]|null>(null),[choices,setChoices]=useState<Record<string,string>>({}),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+ async function preview(){setBusy(true);setError('');setProposals(null);setChoices({});try{
+  if(api){const response=await fetch(api+'/api/imports/preview',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({rows})});const result=await response.json();if(!response.ok)throw Error(result.error||'No se pudo revisar la importación');setProposals(result.proposals)}
+  else setProposals(reconciliationPreview(rows,data.movements.filter(m=>m.kind==='expense').map(m=>({...m,paymentMethod:m.paymentMethod||'cash',fingerprint:m.fingerprint||''})) as SavedExpense[],['cmr-plan',...data.cards.filter(c=>/cmr|falabella/i.test(c.name)).map(c=>c.id)]));
+ }catch(err){setError((err as Error).message)}finally{setBusy(false)}}
+ useEffect(()=>{void preview()},[rows,api]);
+ const value=(p:Proposal)=>choices[p.importKey]??(p.status==='auto'?'link:'+p.matchId:p.status==='review'?'':'new');
+ const unresolved=proposals?.some(p=>p.status==='review'&&!value(p));
+ const selectedIds=(proposals||[]).map(p=>value(p)).filter(v=>v.startsWith('link:')),reused=new Set(selectedIds).size!==selectedIds.length;
+ async function confirm(){if(!proposals||busy||unresolved||reused)return;setBusy(true);setError('');try{
+  const resolved=rows.map((row,i)=>{const choice=value(proposals[i]);return {...row,resolution:choice.startsWith('link:')?'link' as const:'new' as const,matchId:choice.startsWith('link:')?choice.slice(5):undefined}});
+  if(api){const response=await fetch(api+'/api/imports/movements',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({rows:resolved,useLatestSalary})});const result=await response.json();if(!response.ok)throw Error(result.error||'No se pudo importar');const restored=await fetch(api+'/api/state',{credentials:'include'});if(!restored.ok)throw Error('La importación terminó. Actualiza la página para ver tus datos.');onApplied(await restored.json(),`${result.imported} nuevos · ${result.reconciled||0} vinculados sin duplicar · ${result.duplicates} repetidos omitidos.`)}
+  else{
+   let movements=[...data.movements],added=0,linked=0;
+   resolved.forEach((row,i)=>{if(proposals[i].status==='duplicate')return;const status=row.source==='unbilled'?'matched':'confirmed';if(row.matchId){movements=movements.map(m=>m.id===row.matchId?{...m,name:row.name,amount:row.amount,date:row.date,purchaseDate:row.purchaseDate||m.purchaseDate,statementDate:row.statementDate||m.statementDate,paymentDueDate:row.paymentDueDate||m.paymentDueDate,reconciliationStatus:status,fingerprint:'import:'+row.importKey,importKeys:[...(m.importKeys||[]),row.importKey]}:m);linked++}else{movements.push({...row,id:crypto.randomUUID(),origin:'import',reconciliationStatus:status,fingerprint:'import:'+row.importKey,importKeys:[row.importKey]});added++}});
+   onApplied({...data,movements},`${added} nuevos · ${linked} vinculados sin duplicar. Modo demo.`);
+  }
+ }catch(err){setError((err as Error).message)}finally{setBusy(false)}}
+ return <section className="import-confirmation" aria-label="Conciliación de gastos rápidos"><h3>Cuadra tu cartola con tus gastos</h3><p>Vincular actualiza el registro que ya tienes; no suma otro gasto. Conservamos la categoría que elegiste. Las coincidencias dudosas requieren tu decisión.</p>
+ {error&&<div className="account-error" role="alert">{error}<button type="button" className="text-button" onClick={preview} disabled={busy}>Volver a revisar</button></div>}
+ {!proposals&&<p role="status">{busy?'Buscando coincidencias…':'No se pudo completar la revisión.'}</p>}
+ {proposals&&<><div className="soft-note">{proposals.filter(p=>p.status==='auto').length} coincidencias claras · {proposals.filter(p=>p.status==='review').length} por revisar · {proposals.filter(p=>p.status==='duplicate').length} ya importados</div><div className="reconciliation-list">{proposals.map((p,i)=>{const row=rows[i];return <article key={row.importKey+':'+i}><div><b>{row.name}</b><strong>{money(row.amount)}</strong></div><small>{row.purchaseDate||row.date}{row.statementDate?' · Cierre '+row.statementDate:''}{row.installment?' · Cuota '+row.installment+'/'+row.installments:''}</small>{p.status==='duplicate'?<span className="tag">Ya importado · no se suma</span>:p.candidates.length?<label>{p.status==='auto'?'Coincidencia clara':'Requiere revisión'}<select aria-label={'Conciliar '+row.name} value={value(p)} disabled={busy} onChange={e=>setChoices(c=>({...c,[p.importKey]:e.target.value}))}><option value="" disabled>Elige qué hacer</option>{p.candidates.map(c=><option key={c.id} value={'link:'+c.id}>Vincular: {c.name} · {money(c.amount)} · {c.date}</option>)}<option value="new">Es otra compra: crear gasto nuevo</option></select></label>:<span className="tag">Nuevo movimiento</span>}</article>})}</div>{reused&&<p role="alert">Elegiste el mismo gasto para dos filas. Revisa las compras antes de confirmar.</p>}<button type="button" className="primary-button" disabled={busy||unresolved||reused} onClick={confirm}>{busy?'Guardando…':'Confirmar y conciliar'}</button></>}
+ <button type="button" className="secondary-button" disabled={busy} onClick={onCancel}>Volver sin guardar</button></section>;
+}

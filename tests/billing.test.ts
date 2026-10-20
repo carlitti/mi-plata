@@ -1,0 +1,4 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {creditBillingDates,recurringDate} from '../lib/billing';
+test('a credit expense after closing goes to the next statement and following due date',()=>{assert.deepEqual(creditBillingDates('2026-10-25',19,5),{statementDate:'2026-11-19',paymentDueDate:'2026-12-05'})});
+test('a purchase before closing belongs to the upcoming bill, including year transitions',()=>{assert.deepEqual(creditBillingDates('2026-10-18',19,5),{statementDate:'2026-10-19',paymentDueDate:'2026-11-05'});assert.deepEqual(creditBillingDates('2026-12-25',19,5),{statementDate:'2027-01-19',paymentDueDate:'2027-02-05'})});
+test('recurring expenses clamp to the final day in short months',()=>{assert.equal(recurringDate('2027-02',31),'2027-02-28');assert.equal(recurringDate('2028-02',31),'2028-02-29');assert.equal(recurringDate('2026-11',25),'2026-11-25')});

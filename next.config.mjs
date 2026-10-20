@@ -1,0 +1,1 @@
+export default function config(phase){return {output:'export',distDir:phase==='phase-development-server'?'.next-dev':'.next',images:{unoptimized:true},poweredByHeader:false,...(process.env.RENDER_EXTERNAL_URL?{env:{NEXT_PUBLIC_API_URL:process.env.RENDER_EXTERNAL_URL}}:{})};}

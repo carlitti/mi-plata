@@ -1,0 +1,5 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {allocation,projection,seed,totals,classify} from '../lib/finance';
+test('50/30/20 reserves the bike within savings',()=>{assert.deepEqual(allocation(1800000,[50,30,20],10),{needs:900000,personal:540000,saving:360000,bike:180000,other:180000});assert.throws(()=>allocation(1800000,[50,30,30],10));assert.throws(()=>allocation(1800000,[60,35,5],10))});
+test('bike estimates handle zero contributions and fulfilled goals',()=>{assert.equal(projection(1200000,350000,100000,'2027-03-31',new Date('2026-10-19')).months,9);assert.equal(projection(100,100,0,'2027-01-01').remaining,0);assert.equal(projection(100,0,0,'2027-01-01').months,null)});
+test('available balance reserves savings once',()=>{const t=totals(seed,'2026-10');assert.equal(t.available,t.income-t.expense-t.allocation.saving);assert.equal(t.income,1950000)});
+test('import categorization recognizes merchants',()=>{assert.equal(classify('Spotify Premium'),'Suscripciones');assert.equal(classify('Supermercado Líder'),'Alimentación')});
